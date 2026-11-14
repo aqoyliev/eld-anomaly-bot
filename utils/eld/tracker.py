@@ -53,6 +53,46 @@ def _shows_movement(rec) -> bool:
     )
 
 
+def _eld_back(e, eld_records, drivehos, now: datetime) -> bool:
+    """Whether the ELD side shows the event is over. ``eld_records`` are the
+    VIN-plausible records of every ELD system, ``drivehos`` the Vitality/Zero
+    ones among them."""
+    dh_ids = {id(rec) for rec in drivehos}
+
+    def fresh(rec) -> bool:
+        return not quantumeld.is_disconnected(
+            rec, threshold_seconds=config.ELD_STALE_THRESHOLD, now=now
+        )
+
+    if e.is_no_data:
+        # An "ELD not recording" event is over when a fresh DriveHOS record
+        # shows movement again. A fresh report alone proves nothing: the ELD was
+        # reporting all along. Quantum/EVO records have no speed.
+        return any(_shows_movement(rec) and fresh(rec) for rec in drivehos)
+    if e.is_eld_offline:
+        # An "ELD offline" event had a fresh report all along, so freshness alone
+        # proves nothing: it is over once a fresh DriveHOS record no longer says
+        # OFFLINE, or a fresh Quantum/EVO record shows the truck's ELD there. A
+        # record that went stale meanwhile keeps it open (the stale check would
+        # flag the same unit; the poller refreshes this event instead).
+        return any(
+            fresh(rec) and (id(rec) not in dh_ids
+                            or getattr(rec, "status", None) != "OFFLINE")
+            for rec in eld_records
+        )
+    # Stale-ELD event: any fresh record means the ELD reconnected. With the
+    # OFFLINE rule on, a fresh DriveHOS record that still says OFFLINE is not a
+    # reconnect (the ELD itself says it is offline; resolving here would only
+    # flap into a new "ELD offline" alert a poll later).
+    return any(
+        fresh(rec) and not (
+            config.ELD_OFFLINE_ALERTS and id(rec) in dh_ids
+            and getattr(rec, "status", None) == "OFFLINE"
+        )
+        for rec in eld_records
+    )
+
+
 def ignore_keyboard(event_id: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup().add(
         InlineKeyboardButton(
@@ -171,31 +211,16 @@ async def track_once(bot: Bot, company: store.Company) -> None:
         zr = vitalityeld.lookup(zero_map, e.unit_number)
         if zr is not None and not vins_conflict(e.vin, zr.vin):
             eld_records.append(zr)
-        if e.is_no_data:
-            # An "ELD not recording" event is over when a fresh DriveHOS record
-            # shows movement again. A fresh report alone proves nothing: the
-            # ELD was reporting all along. Quantum/EVO records have no speed.
-            resumed = any(
-                _shows_movement(rec) and not quantumeld.is_disconnected(
-                    rec, threshold_seconds=config.ELD_STALE_THRESHOLD, now=now
-                )
-                for rec in (vt, zr)
-                if rec is not None and not vins_conflict(e.vin, rec.vin)
-            )
-        else:
-            resumed = any(
-                not quantumeld.is_disconnected(
-                    rec, threshold_seconds=config.ELD_STALE_THRESHOLD, now=now
-                )
-                for rec in eld_records
-            )
-        if resumed:
+        drivehos = [rec for rec in (vt, zr)
+                    if rec is not None and not vins_conflict(e.vin, rec.vin)]
+        if _eld_back(e, eld_records, drivehos, now):
             await store.resolve_event(e.id)
             # All-clear goes out even if reminders were muted.
             await _notify(bot, company, format_reconnected(e, company_name=company.name))
             logger.info("Tracker[%s]: %s ELD %s — resolved.", company.name,
                         e.unit_number,
-                        "recording movement again" if e.is_no_data else "reconnected")
+                        "recording movement again" if e.is_no_data
+                        else "back online" if e.is_eld_offline else "reconnected")
             continue
 
         # A paused (stopped) unit's anomaly is over for now: no stop re-detection,

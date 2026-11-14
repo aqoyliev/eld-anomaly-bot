@@ -164,7 +164,9 @@ All settings live in `.env` (gitignored, never committed):
 | `MOVING_SPEED_THRESHOLD` | `10`                                             | mph above which a vehicle is "moving" |
 | `NO_DATA_ALERTS`         | `1`                                              | `0` turns the "ELD not recording movement" alerts off (the `ELD-MISMATCH` log lines stay) |
 | `NO_DATA_ALERT_CYCLES`   | `2`                                              | Consecutive polls the ELD must look stationary while the truck drives before alerting |
-| `NO_DATA_MIN_SPEED`      | `20`                                             | mph the movement provider must show for that case |
+| `NO_DATA_MIN_SPEED`      | `20`                                             | mph the movement provider must show for that case (and for the "ELD offline" case below) |
+| `ELD_OFFLINE_ALERTS`     | `0`                                              | `1` alerts (as a disconnection) when a Vitality/Zero ELD's status is `OFFLINE` while its report is still fresh and the truck drives; independent of `NO_DATA_ALERTS` |
+| `ELD_OFFLINE_CYCLES`     | `2`                                              | Consecutive polls that state must hold before alerting |
 | `DATABASE_URL`           | — (unset)                                        | Postgres DSN. If set, the bot uses PostgreSQL (asyncpg); Railway's Postgres plugin injects this. Unset → SQLite. |
 | `DB_PATH`                | `db.sqlite3`                                     | SQLite database file (used when `DATABASE_URL` is unset) |
 | `INTERNAL_API_KEY`       | — (unset)                                        | Turns on the [internal API](docs/internal-api.md) for other bots (sent as `X-Api-Key`, at least 32 characters). Unset or shorter → no web server. |

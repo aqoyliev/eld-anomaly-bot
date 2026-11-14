@@ -171,7 +171,8 @@ _MIGRATIONS = [
     ("eld_provider", "TEXT"),
     # What flagged the unit: NULL = the ELD's report went stale (disconnected);
     # "no_data" = the ELD still reports but shows no movement while the movement
-    # provider shows the truck driving (see observer.py).
+    # provider shows the truck driving (see observer.py); "eld_offline" = the
+    # ELD's own status says OFFLINE while its report is still fresh.
     ("kind", "TEXT"),
 ]
 
@@ -301,12 +302,17 @@ class AnomalyEvent:
     # NULL = quantum (legacy rows predate EVO support).
     eld_provider: Optional[str] = None
     # NULL = stale/disconnected ELD; "no_data" = ELD online but not recording
-    # movement. The tracker resolves the two differently.
+    # movement; "eld_offline" = fresh report whose status says OFFLINE. The
+    # tracker resolves each differently.
     kind: Optional[str] = None
 
     @property
     def is_no_data(self) -> bool:
         return self.kind == "no_data"
+
+    @property
+    def is_eld_offline(self) -> bool:
+        return self.kind == "eld_offline"
 
     @property
     def disconnect_dt(self) -> Optional[datetime]:

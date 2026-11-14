@@ -28,6 +28,14 @@ A unit is a candidate only if EVERY fresh, VIN-plausible record that knows it
 agrees it is stationary and no fresh Quantum/EVO record holds it either (their
 feeds carry no speed, so they cannot confirm the truck is not recording).
 
+The OFFLINE case is a candidate of its own (``kind="eld_offline"``, gated by
+``config.ELD_OFFLINE_ALERTS`` in the poller): every fresh, VIN-plausible
+DriveHOS record says OFFLINE, no fresh Quantum/EVO record holds the unit, and
+the truck drives at ``config.NO_DATA_MIN_SPEED`` mph or more for
+``config.ELD_OFFLINE_CYCLES`` consecutive polls. The ELD itself says it is
+offline, so it is alerted as a disconnection. A stale OFFLINE record stays the
+detector's business.
+
 A unit is logged once flagged in ``_MIN_CYCLES`` consecutive polls, re-logged
 every ``_REMIND_EVERY`` cycles, and a "cleared" line is logged when it agrees
 again. State is in memory, so it resets on a restart.
@@ -56,16 +64,24 @@ _odometer: Dict[Tuple[int, str, str], Tuple[float, datetime, datetime]] = {}
 _flagged: Dict[Tuple[int, str, str], dict] = {}
 # (company_id, unit_number) -> consecutive polls in the strong "not recording" state
 _strong: Dict[Tuple[int, str], int] = {}
+# (company_id, unit_number) -> consecutive polls with a fresh OFFLINE record
+_offline: Dict[Tuple[int, str], int] = {}
 
 
 @dataclass
 class NoDataAnomaly:
-    """A moving unit whose fresh ELD record says it is stationary."""
+    """A moving unit whose fresh ELD record says it is stationary
+    (``kind="no_data"``) or offline (``kind="eld_offline"``)."""
     unit_number: str
     eld: object          # the VitalityVehicle record (vin, driver, speed, ...)
     eld_provider: str    # "vitality" / "zero"
     movement: object     # GoMotiveVehicle / SamsaraVehicle
     cycles: int          # consecutive polls it has held
+    kind: str = "no_data"  # the events.kind the poller opens it as
+
+
+def _is_offline(rec: object) -> bool:
+    return getattr(rec, "status", None) == "OFFLINE"
 
 
 def _is_stationary(rec: object) -> bool:
@@ -128,6 +144,7 @@ def observe(
     compared = 0
     now_flagged: Dict[Tuple[int, str, str], str] = {}
     strong_now: Dict[Tuple[int, str], NoDataAnomaly] = {}
+    offline_now: Dict[Tuple[int, str], NoDataAnomaly] = {}
 
     for mv in moving:
         plausible: List[Tuple[str, object]] = []
@@ -163,16 +180,21 @@ def observe(
             and not is_disconnected(rec, threshold_seconds=threshold_seconds, now=now)
             for rec in (quantum_lookup.get(mv.unit_number), evo_lookup.get(mv.unit_number))
         )
-        if (
-            speed is not None and speed >= config.NO_DATA_MIN_SPEED
-            and all(_is_stationary(rec) for _, rec in plausible)
-            and not other_fresh
-        ):
+        driving = speed is not None and speed >= config.NO_DATA_MIN_SPEED
+        if driving and not other_fresh:
             system, rec = plausible[0]
-            strong_now[(company_id, mv.unit_number)] = NoDataAnomaly(
-                unit_number=mv.unit_number, eld=rec, eld_provider=system,
-                movement=mv, cycles=0,
-            )
+            if all(_is_stationary(rec) for _, rec in plausible):
+                strong_now[(company_id, mv.unit_number)] = NoDataAnomaly(
+                    unit_number=mv.unit_number, eld=rec, eld_provider=system,
+                    movement=mv, cycles=0,
+                )
+            # The ELD's own status says it is offline though its report is
+            # still fresh: follow the ELD.
+            elif all(_is_offline(rec) for _, rec in plausible):
+                offline_now[(company_id, mv.unit_number)] = NoDataAnomaly(
+                    unit_number=mv.unit_number, eld=rec, eld_provider=system,
+                    movement=mv, cycles=0, kind="eld_offline",
+                )
 
     for key, detail in now_flagged.items():
         state = _flagged.setdefault(key, {"count": 0, "since": now, "logged": False})
@@ -193,19 +215,26 @@ def observe(
                 company_name, key[2], key[1], state["count"],
             )
 
-    # Consecutive-cycle counter for the alert case; a unit that drops out of the
-    # strong state (or out of the moving list) starts over.
-    for key in [k for k in _strong if k[0] == company_id and k not in strong_now]:
-        del _strong[key]
+    # Consecutive-cycle counters for the alert cases; a unit that drops out of
+    # the state (or out of the moving list) starts over.
     candidates: List[NoDataAnomaly] = []
-    for key, item in strong_now.items():
-        _strong[key] = _strong.get(key, 0) + 1
-        item.cycles = _strong[key]
-        if item.cycles >= config.NO_DATA_ALERT_CYCLES:
-            candidates.append(item)
+    for counter, current, needed in (
+        (_strong, strong_now, config.NO_DATA_ALERT_CYCLES),
+        (_offline, offline_now, config.ELD_OFFLINE_CYCLES),
+    ):
+        for key in [k for k in counter if k[0] == company_id and k not in current]:
+            del counter[key]
+        for key, item in current.items():
+            counter[key] = counter.get(key, 0) + 1
+            item.cycles = counter[key]
+            if item.cycles >= needed:
+                candidates.append(item)
 
     logger.info(
-        "ELD-OBS[%s]: %d unit/ELD pairs compared, %d disagree, %d not recording",
-        company_name, compared, len(now_flagged), len(candidates),
+        "ELD-OBS[%s]: %d unit/ELD pairs compared, %d disagree, %d not recording, "
+        "%d offline",
+        company_name, compared, len(now_flagged),
+        sum(c.kind == "no_data" for c in candidates),
+        sum(c.kind == "eld_offline" for c in candidates),
     )
     return candidates

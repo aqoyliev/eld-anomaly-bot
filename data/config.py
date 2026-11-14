@@ -106,6 +106,19 @@ NO_DATA_ALERTS = env.bool("NO_DATA_ALERTS", False)
 NO_DATA_ALERT_CYCLES = env.int("NO_DATA_ALERT_CYCLES", 2)
 NO_DATA_MIN_SPEED = env.float("NO_DATA_MIN_SPEED", 20.0)
 
+# "ELD offline" alerts: a Vitality/Zero ELD whose own status feed says OFFLINE
+# while its report is still fresh (a stale one is the normal disconnection
+# check's business) and the movement provider shows the truck driving at
+# NO_DATA_MIN_SPEED mph or more. The ELD itself says it is offline, so it is
+# alerted as a disconnection once this has held for ELD_OFFLINE_CYCLES
+# consecutive polls (2 = ~10 min at POLL_INTERVAL=300). Independent of
+# NO_DATA_ALERTS. Off by default: in the logs of 2026-11-07..14 the state
+# showed ~3.7 times per company per day, nearly always as the 5-10 min
+# window right before the report goes stale (so mostly an earlier copy of the
+# normal alert, plus short OFFLINE blips the stale check deliberately skips).
+ELD_OFFLINE_ALERTS = env.bool("ELD_OFFLINE_ALERTS", False)
+ELD_OFFLINE_CYCLES = env.int("ELD_OFFLINE_CYCLES", 2)
+
 # Samsara's stats snapshot returns the LAST KNOWN GPS reading even if the
 # gateway has been offline for months — a dead unit can sit frozen at 60 mph
 # forever. A reading older than this many seconds is not treated as current

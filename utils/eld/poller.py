@@ -32,14 +32,16 @@ async def _send_alert(
 async def _handle_no_data(
     bot: Bot, company: store.Company, item: observer.NoDataAnomaly
 ) -> None:
-    """Open (or refresh) the "ELD not recording movement" event for a unit the
-    observer has held in that state long enough. One event per unit, like the
-    stale-ELD anomalies, and never alongside one of them."""
+    """Open (or refresh) the "ELD not recording movement" / "ELD offline" event
+    (``item.kind``) for a unit the observer has held in that state long enough.
+    One event per unit, like the stale-ELD anomalies, and never alongside one of
+    them: an open event of either observer kind is refreshed, whichever kind it
+    is."""
     mv, rec = item.movement, item.eld
     location = mv.coordinates_label
     existing = await store.get_active_event(company.id, item.unit_number)
     if existing:
-        if not existing.is_no_data:
+        if not (existing.is_no_data or existing.is_eld_offline):
             return  # a disconnected-ELD anomaly is already open for this unit
         if existing.stopped_at is None:
             await store.touch_event(existing.id, speed=mv.speed, location=location,
@@ -63,11 +65,12 @@ async def _handle_no_data(
         lon=mv.longitude,
         provider=mv.provider,
         eld_provider=item.eld_provider,
-        kind="no_data",
+        kind=item.kind,
     )
-    logger.warning("Poll[%s]: %s ELD (%s) not recording movement for %d polls — "
-                   "alerting.", company.name, item.unit_number, item.eld_provider,
-                   item.cycles)
+    logger.warning("Poll[%s]: %s ELD (%s) %s for %d polls — alerting.",
+                   company.name, item.unit_number, item.eld_provider,
+                   "OFFLINE while moving" if item.kind == "eld_offline"
+                   else "not recording movement", item.cycles)
     await _send_alert(bot, company, event)
 
 
@@ -306,13 +309,19 @@ async def poll_once(bot: Bot, company: store.Company) -> None:
         )
         await _send_alert(bot, company, event)
 
-    if config.NO_DATA_ALERTS:
-        for item in no_data:
-            try:
-                await _handle_no_data(bot, company, item)
-            except Exception:
-                logger.exception("Poll[%s]: no-data event failed for %s.",
-                                 company.name, item.unit_number)
+    # The two observer cases have their own switches: "ELD stationary while
+    # driving" (NO_DATA_ALERTS) and "ELD status OFFLINE while its report is
+    # fresh" (ELD_OFFLINE_ALERTS).
+    enabled = {"no_data": config.NO_DATA_ALERTS,
+               "eld_offline": config.ELD_OFFLINE_ALERTS}
+    for item in no_data:
+        if not enabled.get(item.kind):
+            continue
+        try:
+            await _handle_no_data(bot, company, item)
+        except Exception:
+            logger.exception("Poll[%s]: %s event failed for %s.",
+                             company.name, item.kind, item.unit_number)
 
     # NOTE: the reconnect all-clear is NOT done here — the 2-min tracker owns it
     # (and pauses an event when the truck stops). This loop opens events: a brand
