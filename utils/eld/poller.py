@@ -32,16 +32,17 @@ async def _send_alert(
 async def _handle_no_data(
     bot: Bot, company: store.Company, item: observer.NoDataAnomaly
 ) -> None:
-    """Open (or refresh) the "ELD not recording movement" / "ELD offline" event
-    (``item.kind``) for a unit the observer has held in that state long enough.
-    One event per unit, like the stale-ELD anomalies, and never alongside one of
-    them: an open event of either observer kind is refreshed, whichever kind it
-    is."""
+    """Open (or refresh) the "ELD not recording movement" / "ELD offline" /
+    "ELD not receiving ECM data" event (``item.kind``) for a unit the observer has
+    held in that state long enough. One event per unit, like the stale-ELD
+    anomalies, and never alongside one of them: an open event of any observer
+    kind is refreshed, whichever kind it is."""
     mv, rec = item.movement, item.eld
     location = mv.coordinates_label
     existing = await store.get_active_event(company.id, item.unit_number)
     if existing:
-        if not (existing.is_no_data or existing.is_eld_offline):
+        if not (existing.is_no_data or existing.is_eld_offline
+                or existing.is_eld_no_ecm):
             return  # a disconnected-ELD anomaly is already open for this unit
         if existing.stopped_at is None:
             await store.touch_event(existing.id, speed=mv.speed, location=location,
@@ -67,10 +68,12 @@ async def _handle_no_data(
         eld_provider=item.eld_provider,
         kind=item.kind,
     )
+    what = {"eld_offline": "OFFLINE while moving",
+            "eld_no_ecm": "not receiving ECM data (odometer frozen)"}.get(
+        item.kind, "not recording movement")
     logger.warning("Poll[%s]: %s ELD (%s) %s for %d polls — alerting.",
                    company.name, item.unit_number, item.eld_provider,
-                   "OFFLINE while moving" if item.kind == "eld_offline"
-                   else "not recording movement", item.cycles)
+                   what, item.cycles)
     await _send_alert(bot, company, event)
 
 
@@ -309,11 +312,13 @@ async def poll_once(bot: Bot, company: store.Company) -> None:
         )
         await _send_alert(bot, company, event)
 
-    # The two observer cases have their own switches: "ELD stationary while
-    # driving" (NO_DATA_ALERTS) and "ELD status OFFLINE while its report is
-    # fresh" (ELD_OFFLINE_ALERTS).
+    # The observer cases have their own switches: "ELD stationary while
+    # driving" (NO_DATA_ALERTS), "ELD status OFFLINE while its report is fresh"
+    # (ELD_OFFLINE_ALERTS) and "ELD alive but odometer frozen while the truck
+    # travels" (ELD_NO_ECM_ALERTS).
     enabled = {"no_data": config.NO_DATA_ALERTS,
-               "eld_offline": config.ELD_OFFLINE_ALERTS}
+               "eld_offline": config.ELD_OFFLINE_ALERTS,
+               "eld_no_ecm": config.ELD_NO_ECM_ALERTS}
     for item in no_data:
         if not enabled.get(item.kind):
             continue

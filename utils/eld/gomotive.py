@@ -46,6 +46,11 @@ class GoMotiveVehicle:
     vehicle_id: Optional[int] = None  # GoMotive id (for targeted re-queries)
     latitude: Optional[float] = None
     longitude: Optional[float] = None
+    # Vehicle odometer (miles) and engine hours from current_location, when the
+    # feed carries them (None otherwise). The observer uses the odometer delta as
+    # proof the truck really moved.
+    odometer: Optional[float] = None
+    engine_hours: Optional[float] = None
 
     # Stamped onto events so the tracker knows which API to re-query (the
     # Samsara client carries "samsara"; see utils/eld/samsara.py).
@@ -56,6 +61,17 @@ class GoMotiveVehicle:
         if self.latitude is not None and self.longitude is not None:
             return f"{self.latitude}, {self.longitude}"
         return self.location or "unknown"
+
+
+def _num(value) -> Optional[float]:
+    """A finite float, or None for a missing / non-numeric value."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if out == out and out not in (float("inf"), float("-inf")) else None
 
 
 def _parse_time(value: Optional[str]) -> Optional[datetime]:
@@ -150,6 +166,9 @@ def _parse_vehicle(record: dict, version: str) -> Optional[GoMotiveVehicle]:
         vehicle_id=vehicle.get("id"),
         latitude=loc.get("lat"),
         longitude=loc.get("lon"),
+        odometer=_num(loc.get("odometer") if loc.get("odometer") is not None
+                      else loc.get("true_odometer")),
+        engine_hours=_num(loc.get("engine_hours")),
     )
 
 
@@ -211,6 +230,14 @@ async def fetch_moving_vehicles(
 
     merged: Dict[str, GoMotiveVehicle] = dict(v1)
     merged.update(v3)  # v3 wins where both have the vehicle
+    # ...but v3 may not carry the odometer / engine hours: keep v1's.
+    for unit, v in merged.items():
+        old = v1.get(unit)
+        if old is not None and old is not v:
+            if v.odometer is None:
+                v.odometer = old.odometer
+            if v.engine_hours is None:
+                v.engine_hours = old.engine_hours
 
     moving = {
         unit: v

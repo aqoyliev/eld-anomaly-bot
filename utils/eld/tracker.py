@@ -28,7 +28,7 @@ from aiogram import Bot
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from data import config
-from . import evoeld, gomotive, quantumeld, samsara, store, vitalityeld
+from . import evoeld, gomotive, observer, quantumeld, samsara, store, vitalityeld
 from .detector import haversine_mi, vins_conflict
 from .formatting import format_reconnected, format_reminder, format_stopped
 from .quantumeld import quantum_key
@@ -69,6 +69,24 @@ def _eld_back(e, eld_records, drivehos, now: datetime) -> bool:
         # shows movement again. A fresh report alone proves nothing: the ELD was
         # reporting all along. Quantum/EVO records have no speed.
         return any(_shows_movement(rec) and fresh(rec) for rec in drivehos)
+    if e.is_eld_no_ecm:
+        # An "ELD not receiving ECM data" event is over when a fresh DriveHOS
+        # record's odometer differs from the frozen value the alert was raised at
+        # (the ECM is feeding it again). A record that goes OFFLINE / stale
+        # meanwhile does not resolve it: other rules own those states. After a
+        # restart the frozen value is unknown, so the first fresh odometer seen
+        # becomes the baseline.
+        for rec in drivehos:
+            odo = getattr(rec, "odometer", None)
+            if odo is None or not fresh(rec) or getattr(rec, "status", None) == "OFFLINE":
+                continue
+            base = observer.frozen_odometer(e.company_id, e.unit_number)
+            if base is None:
+                observer.remember_frozen_odometer(e.company_id, e.unit_number, odo)
+            elif odo != base:
+                observer.forget_frozen_odometer(e.company_id, e.unit_number)
+                return True
+        return False
     if e.is_eld_offline:
         # An "ELD offline" event had a fresh report all along, so freshness alone
         # proves nothing: it is over once a fresh DriveHOS record no longer says
@@ -220,6 +238,7 @@ async def track_once(bot: Bot, company: store.Company) -> None:
             logger.info("Tracker[%s]: %s ELD %s — resolved.", company.name,
                         e.unit_number,
                         "recording movement again" if e.is_no_data
+                        else "ECM data back" if e.is_eld_no_ecm
                         else "back online" if e.is_eld_offline else "reconnected")
             continue
 

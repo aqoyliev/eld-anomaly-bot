@@ -119,6 +119,19 @@ NO_DATA_MIN_SPEED = env.float("NO_DATA_MIN_SPEED", 20.0)
 ELD_OFFLINE_ALERTS = env.bool("ELD_OFFLINE_ALERTS", False)
 ELD_OFFLINE_CYCLES = env.int("ELD_OFFLINE_CYCLES", 2)
 
+# "ELD not receiving ECM data" alerts: a Vitality/Zero ELD that is alive (fresh
+# report, IN_MOTION / speed above 0, speed matching the movement provider) but
+# whose odometer has not changed for ELD_NO_ECM_MINUTES while the movement
+# provider shows the truck at NO_DATA_MIN_SPEED mph or more and it really
+# travelled at least ELD_NO_ECM_MIN_MILES in that time (GoMotive odometer delta,
+# or GPS displacement). The ELD has lost the engine bus, so the driver log
+# records no driving ("On Duty 0 mi"); every other rule stays silent because the
+# record is fresh and not STATIONARY/OFFLINE. Independent of the other switches;
+# alerted as a disconnection. Off by default.
+ELD_NO_ECM_ALERTS = env.bool("ELD_NO_ECM_ALERTS", False)
+ELD_NO_ECM_MINUTES = env.int("ELD_NO_ECM_MINUTES", 20)
+ELD_NO_ECM_MIN_MILES = env.float("ELD_NO_ECM_MIN_MILES", 5.0)
+
 # Samsara's stats snapshot returns the LAST KNOWN GPS reading even if the
 # gateway has been offline for months — a dead unit can sit frozen at 60 mph
 # forever. A reading older than this many seconds is not treated as current

@@ -171,7 +171,8 @@ def test_no_offline_event_next_to_a_stale_disconnect(db, bot, monkeypatch):
 
 def _event(kind):
     return SimpleNamespace(is_no_data=kind == "no_data",
-                           is_eld_offline=kind == "eld_offline")
+                           is_eld_offline=kind == "eld_offline",
+                           is_eld_no_ecm=kind == "eld_no_ecm")
 
 
 def _back(kind, rec, now=NOW):
