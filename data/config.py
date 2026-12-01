@@ -63,6 +63,9 @@ VITALITY_PROVIDER_KEY = env.str("VITALITY_PROVIDER_KEY", "")
 # Vitality Plus: the same API and company keys under a second provider key, for
 # carriers that moved over. Optional; see vitalityeld.fetch_units.
 VITALITY_PLUS_PROVIDER_KEY = env.str("VITALITY_PLUS_PROVIDER_KEY", "")
+# Vitality Pro: a third provider key on the same API, tried after Plus.
+# Optional; see vitalityeld.vitality_provider_keys.
+VITALITY_PRO_PROVIDER_KEY = env.str("VITALITY_PRO_PROVIDER_KEY", "")
 
 # Zero ELD — fourth ELD-side provider. It runs on the same DriveHOS platform and
 # API as Vitality (same client, utils/eld/vitalityeld.py); it's a separate

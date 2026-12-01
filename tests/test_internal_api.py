@@ -21,6 +21,7 @@ from utils.internal_api import vitality as facts
 API_KEY = "test-internal-key-0123456789-abcdefghij"  # >= 32 chars, made up
 PRIMARY = "test-provider-key"   # conftest's VITALITY_PROVIDER_KEY
 PLUS = "test-plus-key"
+PRO = "test-pro-key"
 CARRIER_KEY = "carrier-key-one"
 ZERO_KEY = "carrier-key-zero"
 H = {"X-Api-Key": API_KEY}
@@ -64,12 +65,12 @@ class FakeDriveHOS:
 
     def __init__(self):
         self.calls = []          # (path, provider key)
-        self.mode = "ok"         # ok | error | forbidden | empty | slow | plus_only
+        self.mode = "ok"         # ok | error | forbidden | empty | slow | plus_only | pro_only
         self.rows = _rows()
 
     def _refused(self, request):
         key = request.headers.get("X-API-Provider-Key")
-        if self.mode == "plus_only" and key != PLUS:
+        if (self.mode == "plus_only" and key != PLUS) or                 (self.mode == "pro_only" and key != PRO):
             return web.json_response({"status_code": 403, "description": "Unauthorized",
                                       "data": None}, status=403)
         return None
@@ -146,6 +147,7 @@ def _clean(monkeypatch):
     monkeypatch.setattr(config, "INTERNAL_API_UPSTREAM_TIMEOUT", 3.0)
     monkeypatch.setattr(config, "VITALITY_PROVIDER_KEY", PRIMARY)
     monkeypatch.setattr(config, "VITALITY_PLUS_PROVIDER_KEY", "")
+    monkeypatch.setattr(config, "VITALITY_PRO_PROVIDER_KEY", "")
     monkeypatch.setattr(config, "ZERO_PROVIDER_KEY", PRIMARY)
     for cache in (vitalityeld._provider_used, vitalityeld._active_cache,
                   vitalityeld._driver_cache, vitalityeld._latest_raw, vitalityeld._roster_rows):
@@ -625,7 +627,7 @@ def test_duty_failure_is_reported_not_fatal(db, monkeypatch):
     run(go())
 
 
-# ── Vitality Plus and Zero ───────────────────────────────────────────────────
+# ── Vitality Plus / Pro and Zero ─────────────────────────────────────────────
 
 def test_vitality_plus_carrier(db, monkeypatch):
     monkeypatch.setattr(config, "VITALITY_PLUS_PROVIDER_KEY", PLUS)
@@ -638,6 +640,23 @@ def test_vitality_plus_carrier(db, monkeypatch):
             assert body["matches"][0]["duty"]["status"] == "DS_D"
             # once Plus is known, duty / roster requests go straight to it
             assert all(k == PLUS for p, k in fake.calls
+                       if p in ("/v2/latest-driver-status", "/v2/drivers"))
+    run(go())
+
+
+def test_vitality_pro_carrier(db, monkeypatch):
+    monkeypatch.setattr(config, "VITALITY_PLUS_PROVIDER_KEY", PLUS)
+    monkeypatch.setattr(config, "VITALITY_PRO_PROVIDER_KEY", PRO)
+
+    async def go():
+        async with _env(monkeypatch) as (client, fake):
+            fake.mode = "pro_only"
+            status, body = await _get(client, P + "unit", company="jrd", unit="4063z")
+            assert status == 200 and body["provider"] == "vitality_pro"
+            assert body["matches"][0]["duty"]["status"] == "DS_D"
+            assert [k for p, k in fake.calls if p == "/v2/latest-vehicle-status"]                 == [PRIMARY, PLUS, PRO]
+            # once Pro is known, duty / roster requests go straight to it
+            assert all(k == PRO for p, k in fake.calls
                        if p in ("/v2/latest-driver-status", "/v2/drivers"))
     run(go())
 

@@ -5,9 +5,9 @@ Where each fact comes from:
     truck): the poller's latest ``/v2/latest-vehicle-status`` answer
     (vitalityeld.latest_raw) when it is no older than the caller's
     ``max_age``; otherwise ONE on-demand fetch through vitalityeld.fetch_units
-    (the same code the poller runs: Vitality Plus fallback, deactivated-truck
-    list), shared by every request that arrives while it runs. That fetch
-    becomes the new latest data. A failed fetch is remembered for a while
+    (the same code the poller runs: Vitality Plus / Pro fallback,
+    deactivated-truck list), shared by every request that arrives while it
+    runs. That fetch becomes the new latest data. A failed fetch is remembered for a while
     (FETCH_ERROR_TTL / UNAVAILABLE_TTL) so a burst of requests cannot hammer a
     dead feed. ``max_age`` is clamped to at least MIN_MAX_AGE.
   * driver names and phones: the ``/v2/drivers`` roster, shared with the
@@ -190,7 +190,7 @@ class Feed:
     company: store.Company
     brand: str          # "Vitality" / "Zero"
     company_key: str
-    provider_key: str   # the configured one; Plus is tried by vitalityeld
+    provider_key: str   # the configured one; Plus / Pro are tried by vitalityeld
     base_url: str
 
     @property
@@ -201,24 +201,21 @@ class Feed:
         if self.brand == "Zero":
             return "zero"
         used = used_key or vitalityeld._provider_used.get(self.company_key)
-        plus = config.VITALITY_PLUS_PROVIDER_KEY
-        return "vitality_plus" if plus and used == plus else "vitality"
+        if not used or used == self.provider_key:
+            return "vitality"
+        if used == config.VITALITY_PLUS_PROVIDER_KEY:
+            return "vitality_plus"
+        if used == config.VITALITY_PRO_PROVIDER_KEY:
+            return "vitality_pro"
+        return "vitality"
 
     def provider_keys(self) -> List[str]:
         """Provider keys to try for single requests: the one that last produced
-        this carrier's fleet first, then (Vitality only) the other one."""
-        keys = [self.provider_key]
-        plus = config.VITALITY_PLUS_PROVIDER_KEY
-        if self.brand == "Vitality" and plus and plus != self.provider_key:
-            keys.append(plus)
-        keys = [k for k in dict.fromkeys(keys) if k]
+        this carrier's fleet first, then (Vitality only) the others."""
         entry = vitalityeld.latest_raw(self.company_key, self.base_url)
-        known = (entry.provider_key if entry and entry.rows else None) \
-            or vitalityeld._provider_used.get(self.company_key)
-        if known in keys:
-            keys.remove(known)
-            keys.insert(0, known)
-        return keys
+        return vitalityeld.vitality_provider_keys(
+            self.provider_key, self.company_key, brand=self.brand,
+            known=entry.provider_key if entry and entry.rows else None)
 
 
 def select_feed(company: store.Company, provider: str) -> Feed:

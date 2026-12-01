@@ -49,7 +49,7 @@ _driver_cache: Dict[str, Tuple[float, Dict[str, str]]] = {}
 _ACTIVE_TTL_SECONDS = 600
 _active_cache: Dict[str, Tuple[float, set]] = {}
 
-# Which provider key last produced units for a company (Vitality vs Vitality Plus).
+# Which provider key last produced units for a company (Vitality / Plus / Pro).
 _provider_used: Dict[str, str] = {}
 
 # The internal API (utils/internal_api) serves other bots from the data this
@@ -321,23 +321,40 @@ async def _fetch_snapshot(
     return units
 
 
+def vitality_provider_keys(
+    provider_key: str, company_key: str, *, brand: str = "Vitality",
+    known: Optional[str] = None,
+) -> List[str]:
+    """Provider keys to try for a carrier, in order.
+
+    Vitality Plus and Vitality Pro are the same API under their own provider
+    keys (``VITALITY_PLUS_PROVIDER_KEY``, ``VITALITY_PRO_PROVIDER_KEY``). For
+    Vitality that gives [base, Plus, Pro] (empties and duplicates dropped),
+    with the key that last produced this carrier's fleet (``known``, else
+    ``_provider_used``) moved to the front. Zero uses only its own key."""
+    keys = [provider_key]
+    if brand == "Vitality":
+        keys += [config.VITALITY_PLUS_PROVIDER_KEY, config.VITALITY_PRO_PROVIDER_KEY]
+    keys = [k for k in dict.fromkeys(keys) if k]
+    used = known or _provider_used.get(company_key)
+    if used in keys:
+        keys.remove(used)
+        keys.insert(0, used)
+    return keys
+
+
 async def fetch_units(
     company_key: str, provider_key: str, base_url: str, *,
     brand: str = "Vitality",
 ) -> Dict[str, VitalityVehicle]:
-    """:func:`_fetch_snapshot` with the Vitality Plus fallback.
+    """:func:`_fetch_snapshot` with the Vitality Plus / Pro fallback.
 
-    Vitality Plus is the same API under its own provider key
-    (``VITALITY_PLUS_PROVIDER_KEY``), and carriers that moved to it keep their
-    company key. The old provider key then answers 403 or an empty fleet, so
-    for Vitality the Plus key is tried next, and whichever key produced units
-    is remembered per company and tried first from then on."""
-    keys = [provider_key]
-    plus = config.VITALITY_PLUS_PROVIDER_KEY
-    if brand == "Vitality" and plus and plus != provider_key:
-        keys.append(plus)
-        if _provider_used.get(company_key) == plus:
-            keys.reverse()
+    Carriers that moved to Plus or Pro may keep their company key; the old
+    provider key then answers 403 or an empty fleet, so for Vitality each key
+    of :func:`vitality_provider_keys` is tried in turn, and whichever produced
+    units is remembered per company and tried first from then on."""
+    keys = vitality_provider_keys(provider_key, company_key, brand=brand) \
+        or [provider_key]
     first_error: Optional[Exception] = None
     snapshot: Dict[str, VitalityVehicle] = {}
     for key in keys:

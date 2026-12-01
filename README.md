@@ -152,6 +152,8 @@ All settings live in `.env` (gitignored, never committed):
 | `QUANTUM_TOKEN`          | —                                                | **Seed-only:** Quantum token for the auto-seeded `default` company (see [Multi-company](#multi-company)) |
 | `VITALITY_BASE_URL`      | `https://api.drivehos.app`                       | Vitality ELD (DriveHOS Global Integration API v2) base URL |
 | `VITALITY_PROVIDER_KEY`  | —                                                | `X-API-Provider-Key` identifying this bot (issued by office@drivehos.org). Required for any Vitality company; each carrier's own key is set with `/seteld <company> vitality`. |
+| `VITALITY_PLUS_PROVIDER_KEY` | —                                            | Optional Vitality Plus provider key (same DriveHOS API). Tried for a Vitality carrier when `VITALITY_PROVIDER_KEY` is refused (401/403) or sees an empty fleet; the key that works is remembered per carrier. |
+| `VITALITY_PRO_PROVIDER_KEY`  | —                                            | Optional Vitality Pro provider key (same DriveHOS API), tried after the Plus key in the same way. |
 | `ZERO_BASE_URL`          | `VITALITY_BASE_URL`                              | Zero ELD base URL (Zero runs on the same DriveHOS API as Vitality) |
 | `ZERO_PROVIDER_KEY`      | `VITALITY_PROVIDER_KEY`                          | Provider key for Zero ELD companies; set only if DriveHOS issues Zero its own. Each carrier's key is set with `/seteld <company> zero`. |
 | `GOMOTIVE_BASE_URL`      | `https://api.gomotive.com`                       | GoMotive API base URL (constant for all companies) |

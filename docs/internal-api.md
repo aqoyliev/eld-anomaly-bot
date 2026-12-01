@@ -19,9 +19,9 @@ The server is aiohttp and runs in the bot's own event loop (`app.py` →
 | `INTERNAL_API_UPSTREAM_TIMEOUT` | `6` | Seconds a request waits for DriveHOS when the data on hand is too old. |
 
 The API uses the bot's existing Vitality settings: `VITALITY_PROVIDER_KEY`,
-`VITALITY_PLUS_PROVIDER_KEY`, `ZERO_PROVIDER_KEY`, the base URLs and each
-company's `vitality_company_key` / `zero_company_key`. It never returns any of
-those keys.
+`VITALITY_PLUS_PROVIDER_KEY`, `VITALITY_PRO_PROVIDER_KEY`, `ZERO_PROVIDER_KEY`,
+the base URLs and each company's `vitality_company_key` / `zero_company_key`.
+It never returns any of those keys.
 
 ## Authentication
 
@@ -79,11 +79,11 @@ and which aliases apply. If a slug does not match a name, add an alias such as
 or `zero`:
 
 - `auto` uses Vitality when the company has a Vitality company key, else Zero.
-- Vitality Plus needs nothing from the caller. Carriers that moved to Plus keep
-  their company key, and the API uses whichever provider key last worked, just
-  as the poller does.
+- Vitality Plus and Vitality Pro need nothing from the caller. Carriers that
+  moved to Plus or Pro keep their company key, and the API uses whichever
+  provider key last worked, just as the poller does.
 - The `provider` field in each answer says which one served the data:
-  `vitality`, `vitality_plus` or `zero`.
+  `vitality`, `vitality_plus`, `vitality_pro` or `zero`.
 
 ## Freshness and load
 
@@ -305,7 +305,7 @@ Every error body looks like
 | 429 | `too_many_requests` | Too many bad keys from this IP. Wait `Retry-After` seconds. |
 | 503 | `provider_not_configured` | This bot has no provider key for that provider. |
 | 503 | `upstream_unavailable` | DriveHOS failed (HTTP error, network). May include `retry_after_seconds`. |
-| 503 | `upstream_auth_rejected` | DriveHOS refused the carrier key with both provider keys. |
+| 503 | `upstream_auth_rejected` | DriveHOS refused the carrier key with every provider key. |
 | 503 | `upstream_empty` | DriveHOS returned no vehicles for the carrier (its feed stopped). |
 | 503 | `upstream_timeout` | DriveHOS did not answer within `INTERNAL_API_UPSTREAM_TIMEOUT`. Retry shortly. |
 | 500 | `internal_error` | A bug. The details are in the bot's log. |
